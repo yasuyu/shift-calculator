@@ -1,9 +1,10 @@
 let currentShifts = [];
-let imagePersonName = '';
+let imagePersonName = null;
 let imagePreviewUrl = '';
 let imageWorkMinutes = null;
 
 const shiftTableBody = document.getElementById('shiftTableBody');
+const personNameInput = document.getElementById('personName');
 
 function timeToDecimal(timeStr) {
     if (timeStr === undefined || timeStr === null || timeStr === "") return null;
@@ -128,7 +129,7 @@ function formatWorkTime(minutes) {
 function updateTotals() {
     const totalPaySpan = document.getElementById('totalPay');
     const shiftCount = document.getElementById('shiftCount');
-    const personName = imagePersonName || document.getElementById('personName').value.trim() || 'あなた';
+    const personName = imagePersonName ?? personNameInput.value.trim();
 
     const rules = [
         {
@@ -182,7 +183,8 @@ function updateTotals() {
 
     totalPaySpan.textContent = Math.floor(totalAmount).toLocaleString();
     const includedCount = currentShifts.length - reviewCount;
-    const countText = `${includedCount} シフト分の合計（${personName}さん）`;
+    const personLabel = personName ? `（${personName}さん）` : '';
+    const countText = `${includedCount} シフト分の合計${personLabel}`;
     const reviewText = reviewCount ? ` ／ 確認が必要な ${reviewCount} 件は集計対象外` : '';
     shiftCount.textContent = currentShifts.length ? countText + reviewText : '';
     document.getElementById('workedTime').textContent = currentShifts.length ? `勤務時間 ${formatWorkTime(totalWorked)}` : '';
@@ -263,7 +265,7 @@ function addManualShift() {
 function removeShift(index) {
     const [removed] = currentShifts.splice(index, 1);
     if (removed.fromImage && !currentShifts.some(shift => shift.fromImage)) {
-        imagePersonName = '';
+        imagePersonName = null;
         imageWorkMinutes = null;
         updateImagePreview(null);
     }
@@ -326,7 +328,8 @@ function parseImageShifts(choice, selectedRow) {
 
 async function processImageWithAPI() {
     const apiKey = document.getElementById('apiKey').value.trim();
-    const personName = document.getElementById('personName').value.trim();
+    const selectRow = rowMode.open;
+    const personName = selectRow ? '' : personNameInput.value.trim();
     const file = shiftImageInput.files[0];
     const expectedTime = document.getElementById('expectedWorkTime').value.trim();
     const expectedMinutes = parseWorkTime(expectedTime);
@@ -339,12 +342,12 @@ async function processImageWithAPI() {
         setStatus('⚠️ 『gsk_』から始まる正しいGroq APIキーを入力してください。', 'error');
         return;
     }
-    if (!personName && !rowMode.open) {
-        setStatus('⚠️ 対象者の名前を入力してください。', 'error');
-        return;
-    }
     if (!file) {
         setStatus('⚠️ シフト表の画像ファイルを選択してください。', 'error');
+        return;
+    }
+    if (!selectRow && !personName) {
+        setStatus('⚠️ 対象者の名前を入力してください。', 'error');
         return;
     }
     if (expectedTime && expectedMinutes === null) {

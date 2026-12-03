@@ -10,6 +10,10 @@ const cornerLabels = ['左上', '右上', '右下', '左下'];
 let rowImage = null;
 let rowCorners = [];
 
+rowMode.addEventListener('toggle', () => {
+    document.getElementById('personNameField').hidden = rowMode.open;
+});
+
 async function loadShiftImage(file) {
     const url = URL.createObjectURL(file);
     try {
@@ -76,7 +80,10 @@ shiftImageInput.addEventListener('change', async () => {
     rowMode.hidden = !file;
     rowCanvas.hidden = true;
     rowReset.disabled = true;
-    if (!file) return;
+    if (!file) {
+        rowMode.open = false;
+        return;
+    }
 
     rowGuide.textContent = '画像を読み込み中…';
     try {

@@ -16,11 +16,6 @@
             <label for="apiKey">Groq APIキー</label>
             <input type="password" id="apiKey" placeholder="gsk_... から始まるキーを入力" autocomplete="off">
         </div>
-        <div class="field">
-            <label for="personName">対象者の名前（シフト表に書かれている通り）</label>
-            <input type="text" id="personName" placeholder="例: 優">
-        </div>
-
         <div class="wage-settings">
             <label>お店の時給ルール設定</label>
             <div class="wage-tier">
@@ -57,6 +52,10 @@
                 <canvas id="rowCanvas" aria-label="シフト表の範囲指定プレビュー" hidden></canvas>
             </div>
         </details>
+        <div class="field" id="personNameField">
+            <label for="personName">対象者の名前（画像全体を解析するときのみ）</label>
+            <input type="text" id="personName" placeholder="シフト表どおりの名前">
+        </div>
         <div class="field expected-work-time">
             <label for="expectedWorkTime">シフト表に記載の勤務時間（照合用・任意）</label>
             <input type="text" id="expectedWorkTime" placeholder="例 54:45" autocomplete="off">
