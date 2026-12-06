@@ -201,13 +201,15 @@ function updateTotals() {
 function renderTable() {
     const rows = currentShifts.map((shift, index) => {
         const rowNumber = index + 1;
-        return `<tr>
-            <td>${rowNumber}</td>
-            <td>
+        return `<tr role="row">
+            <td class="shift-index" role="cell">${rowNumber}</td>
+            <td class="shift-date" role="cell">
+                <span class="shift-mobile-label" aria-hidden="true">日付</span>
                 <input type="text" class="shift-date-input" data-field="date" value="${escapeHtml(shift.date)}"
                     placeholder="6/5" aria-label="${rowNumber}行目の日付">
             </td>
-            <td>
+            <td class="shift-time" role="cell">
+                <span class="shift-mobile-label" aria-hidden="true">出勤 〜 退勤</span>
                 <div class="shift-time-inputs">
                     <input type="time" data-field="start" value="${escapeHtml(shift.start)}" aria-label="${rowNumber}行目の出勤時刻">
                     <span aria-hidden="true">〜</span>
@@ -215,10 +217,13 @@ function renderTable() {
                 </div>
                 <small class="shift-review" data-review hidden></small>
             </td>
-            <td><input type="number" class="break-input" data-field="break" value="${shift.break ?? ''}"
-                step="1" min="0" aria-label="${rowNumber}行目の休憩時間（分）"></td>
-            <td data-pay></td>
-            <td><button type="button" class="delete-btn" onclick="removeShift(${index})" aria-label="${rowNumber}行目を削除">削除</button></td>
+            <td class="shift-break" role="cell">
+                <span class="shift-mobile-label" aria-hidden="true">休憩（分）</span>
+                <input type="number" class="break-input" data-field="break" value="${shift.break ?? ''}"
+                    step="1" min="0" inputmode="numeric" aria-label="${rowNumber}行目の休憩時間（分）">
+            </td>
+            <td class="shift-pay" role="cell"><span class="shift-mobile-label" aria-hidden="true">日給</span><span data-pay></span></td>
+            <td class="shift-action" role="cell"><button type="button" class="delete-btn" onclick="removeShift(${index})" aria-label="${rowNumber}行目を削除">削除</button></td>
         </tr>`;
     });
 

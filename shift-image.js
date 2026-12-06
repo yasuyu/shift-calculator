@@ -4,6 +4,7 @@ const rowCanvas = document.getElementById('rowCanvas');
 const rowGuide = document.getElementById('rowGuide');
 const rowMonth = document.getElementById('rowMonth');
 const rowReset = document.getElementById('rowReset');
+const rowUndo = document.getElementById('rowUndo');
 const rowZoom = document.getElementById('rowZoom');
 
 const cornerLabels = ['左上', '右上', '右下', '左下'];
@@ -12,6 +13,7 @@ let rowCorners = [];
 
 rowMode.addEventListener('toggle', () => {
     document.getElementById('personNameField').hidden = rowMode.open;
+    if (rowMode.open && rowImage) drawRowSelection();
 });
 
 async function loadShiftImage(file) {
@@ -47,6 +49,7 @@ function drawRowSelection() {
     if (!rowImage) return;
 
     const scale = rowCanvas.width / rowImage.naturalWidth;
+    const displayScale = (rowCanvas.clientWidth || rowCanvas.width) / rowImage.naturalWidth;
     context.save();
     context.scale(scale, scale);
     context.drawImage(rowImage, 0, 0);
@@ -60,17 +63,29 @@ function drawRowSelection() {
             context.fill();
         }
         context.strokeStyle = '#2563eb';
-        context.lineWidth = 3 / scale;
+        context.lineWidth = 2 / displayScale;
         context.stroke();
 
+        context.fillStyle = '#2563eb';
+        context.strokeStyle = '#fff';
         for (const point of rowCorners) {
             context.beginPath();
-            context.arc(point.x, point.y, 5 / scale, 0, 2 * Math.PI);
-            context.fillStyle = '#2563eb';
+            context.arc(point.x, point.y, 5 / displayScale, 0, 2 * Math.PI);
             context.fill();
+            context.stroke();
         }
     }
     context.restore();
+}
+
+function updateRowSelection() {
+    const count = rowCorners.length;
+    rowUndo.disabled = count === 0;
+    rowReset.disabled = count === 0;
+    rowGuide.textContent = count === 4
+        ? '4点を選択しました。青い枠が勤務欄の1行分に合っているか確認してください。'
+        : `${count + 1}/4　${cornerLabels[count]}の角を選んでください。`;
+    drawRowSelection();
 }
 
 shiftImageInput.addEventListener('change', async () => {
@@ -80,6 +95,7 @@ shiftImageInput.addEventListener('change', async () => {
     rowMode.hidden = !file;
     rowCanvas.hidden = true;
     rowReset.disabled = true;
+    rowUndo.disabled = true;
     if (!file) {
         rowMode.open = false;
         return;
@@ -94,8 +110,7 @@ shiftImageInput.addEventListener('change', async () => {
         rowCanvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
         rowCanvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
         rowCanvas.hidden = false;
-        drawRowSelection();
-        rowGuide.textContent = '左上をクリックしてください。';
+        updateRowSelection();
     } catch (error) {
         if (shiftImageInput.files[0] === file) rowGuide.textContent = error.message;
     }
@@ -108,22 +123,22 @@ rowCanvas.addEventListener('click', (event) => {
         x: (event.clientX - bounds.left) / bounds.width * rowImage.naturalWidth,
         y: (event.clientY - bounds.top) / bounds.height * rowImage.naturalHeight
     });
-    rowReset.disabled = false;
-    rowGuide.textContent = rowCorners.length === 4
-        ? '範囲を選択しました。青い枠が1行分であることを確認してください。'
-        : `${cornerLabels[rowCorners.length]}をクリックしてください。`;
-    drawRowSelection();
+    updateRowSelection();
+});
+
+rowUndo.addEventListener('click', () => {
+    rowCorners.pop();
+    updateRowSelection();
 });
 
 rowReset.addEventListener('click', () => {
     rowCorners = [];
-    rowReset.disabled = true;
-    rowGuide.textContent = '左上をクリックしてください。';
-    drawRowSelection();
+    updateRowSelection();
 });
 
 rowZoom.addEventListener('change', () => {
     rowCanvas.style.width = `${rowZoom.value}%`;
+    drawRowSelection();
 });
 
 function makeDateCellImage(image, corners, month, days) {
