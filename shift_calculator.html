@@ -85,16 +85,16 @@
                 <input type="text" id="manualDate" placeholder="例: 6/5">
             </div>
             <div>
+                <label for="manualBreak">休憩（分）</label>
+                <input type="number" id="manualBreak" value="0" min="0" step="1" inputmode="numeric">
+            </div>
+            <div>
                 <label for="manualStart">出勤時間</label>
                 <input type="time" id="manualStart">
             </div>
             <div>
                 <label for="manualEnd">退勤時間</label>
                 <input type="time" id="manualEnd">
-            </div>
-            <div>
-                <label for="manualBreak">休憩（分）</label>
-                <input type="number" id="manualBreak" value="0" min="0" step="1" inputmode="numeric">
             </div>
             <button type="button" onclick="addManualShift()" class="add-btn">シフトを追加</button>
         </div>

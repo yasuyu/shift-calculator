@@ -137,8 +137,21 @@ th { background-color: #ffe0b2; color: #e65100; }
     .wage-time-range { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
     .wage-rate { grid-column: 2; }
     .manual-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .manual-inputs input { min-width: 0; }
+    .manual-inputs input { display: block; min-width: 0; height: 44px; }
     .manual-inputs .add-btn { grid-column: 1 / -1; width: 100%; }
+
+    /* iOS WebKit can add a time input's padding outside its declared width. */
+    :is(.manual-inputs, .wage-time-range, .shift-time-inputs) input[type="time"] {
+        -webkit-appearance: none;
+        appearance: none;
+        display: block;
+        min-width: 0;
+        max-width: 100%;
+        padding: 0;
+        background-color: #fff;
+        text-align: center;
+    }
+    input[type="time"]::-webkit-date-and-time-value { margin: 0; text-align: center; }
 
     .shift-table-scroll { overflow: visible; }
     .shift-table-scroll table, #shiftTableBody { display: block; min-width: 0; }
@@ -171,7 +184,7 @@ th { background-color: #ffe0b2; color: #e65100; }
     .shift-mobile-label { display: block; margin-bottom: 3px; font-size: 13px; font-weight: bold; color: #555; }
     .shift-pay [data-pay] { font-size: 1.15rem; font-weight: bold; }
     .shift-time-inputs { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
-    .shift-time-inputs input[type="time"], .shift-date-input[type="text"] { min-width: 0; padding-inline: 6px; }
+    .shift-date-input[type="text"] { min-width: 0; padding-inline: 6px; }
     .break-input { width: 100%; }
     .delete-btn { min-width: 64px; }
 }
