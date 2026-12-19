@@ -5,7 +5,8 @@ body { margin: 0; font-family: sans-serif; background-color: #f0f4f8; padding: 2
 .upload-area { background: #eef2f6; padding: 20px; border-radius: 8px; margin-bottom: 20px; }
 .field { margin-bottom: 12px; }
 label { display: block; font-size: 14px; font-weight: bold; margin-bottom: 4px; color: #555; }
-input[type="password"], input[type="text"], input[type="time"] { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 16px; box-sizing: border-box; }
+input[type="password"], input[type="text"], input[type="time"], input[type="month"] { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 16px; box-sizing: border-box; }
+#imageMonth { display: block; width: 100%; max-width: 12em; min-width: 0; }
 input[type="file"] { display: block; width: 100%; min-width: 0; font-size: 16px; }
 input[type="file"]::file-selector-button { padding: 9px 12px; border: 1px solid #aab4c1; border-radius: 6px; background: #fff; color: #283548; font: inherit; cursor: pointer; }
 button { padding: 12px 24px; background: #ab3b08; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 16px; width: 100%; margin-top: 8px; }
@@ -40,6 +41,7 @@ th { background-color: #ffe0b2; color: #e65100; }
     border: 1px solid #ddd;
 }
 .wage-settings summary { padding: 12px 0; color: #723b22; font-weight: bold; cursor: pointer; }
+.wage-note { margin: 0 0 12px; font-size: 14px; color: #555; }
 .wage-tier {
     display: flex;
     align-items: center;
@@ -108,15 +110,15 @@ th { background-color: #ffe0b2; color: #e65100; }
 .row-selection p { font-size: 14px; margin: 10px 0; }
 .row-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
 .row-controls label { margin: 0; }
-.row-controls input, .row-controls select { display: block; min-height: 32px; max-width: 100%; box-sizing: border-box; font: inherit; }
+.row-controls select { display: block; min-height: 32px; max-width: 100%; box-sizing: border-box; font: inherit; }
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .row-actions button { margin: 0; padding: 7px 12px; width: auto; font-size: 14px; }
 .row-image-scroll { max-height: 65vh; overflow: auto; }
 .row-image-scroll canvas { display: block; width: 100%; height: auto; cursor: crosshair; touch-action: pan-x pan-y pinch-zoom; }
 .row-image-scroll canvas[hidden] { display: none; }
 .expected-work-time input[type="text"] { width: 8em; }
-.total-box #workTimeCheck { color: #a8281a; font-weight: bold; }
-.total-box #workTimeCheck[hidden], .total-box #workedTime:empty { display: none; }
+.total-box small[role="status"] { color: #a8281a; font-weight: bold; }
+.total-box small[hidden], .total-box #workedTime:empty { display: none; }
 
 @media (max-width: 700px) {
     body { padding: 0; }
@@ -129,8 +131,7 @@ th { background-color: #ffe0b2; color: #e65100; }
     .image-preview { padding-block: 0; }
     .image-preview img { padding-bottom: 10px; margin-top: 0; }
     .row-selection { padding-block: 0 12px; }
-    .row-controls { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
-    .row-controls input, .row-controls select { width: 100%; font-size: 16px; }
+    .row-controls select { min-height: 44px; font-size: 16px; }
     .row-actions button { min-height: 44px; }
 
     .wage-tier { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); }

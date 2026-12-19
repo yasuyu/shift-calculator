@@ -2,7 +2,7 @@ const shiftImageInput = document.getElementById('imageInput');
 const rowMode = document.getElementById('rowMode');
 const rowCanvas = document.getElementById('rowCanvas');
 const rowGuide = document.getElementById('rowGuide');
-const rowMonth = document.getElementById('rowMonth');
+const imageMonthInput = document.getElementById('imageMonth');
 const rowReset = document.getElementById('rowReset');
 const rowUndo = document.getElementById('rowUndo');
 const rowZoom = document.getElementById('rowZoom');
@@ -184,16 +184,18 @@ function makeDateCellImage(image, corners, month, days) {
     return canvas.toDataURL('image/jpeg', 0.94);
 }
 
-function getSelectedRow() {
+function getImageMonth() {
+    const match = imageMonthInput.value.match(/^([1-9]\d{3})-(0[1-9]|1[0-2])$/);
+    if (!match) throw new Error('シフト表の年月を入力してください。例 2026-02');
+    return { year: Number(match[1]), month: Number(match[2]) };
+}
+
+function getSelectedRow({ year, month }) {
     if (!rowMode.open) return null;
-    const match = rowMonth.value.match(/^(\d{4})-(0[1-9]|1[0-2])$/);
-    if (!match) throw new Error('シフト表の年月を選択してください。');
     if (!rowImage || rowCorners.length !== 4) {
         throw new Error('プレビューで対象者の勤務欄の四隅を指定してください。');
     }
 
-    const year = Number(match[1]);
-    const month = Number(match[2]);
     const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
     return { month, days, imageUrl: makeDateCellImage(rowImage, rowCorners, month, days) };
 }

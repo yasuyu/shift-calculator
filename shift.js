@@ -6,69 +6,76 @@ let imageWorkMinutes = null;
 const shiftTableBody = document.getElementById('shiftTableBody');
 const personNameInput = document.getElementById('personName');
 
-function timeToDecimal(timeStr) {
-    if (timeStr === undefined || timeStr === null || timeStr === "") return null;
-    const m = String(timeStr).trim().match(/^(\d{1,2}):(\d{2})$/);
-    if (!m) return null;
-    const hours = Number(m[1]);
-    const minutes = Number(m[2]);
-    if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
-    return hours + (minutes / 60);
+const currentYear = new Date().getFullYear();
+const minutesPerDay = 24 * 60;
+const holidaySupplement = 50;
+
+function timeToMinutes(value) {
+    const match = value?.match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+    return match ? Number(match[1]) * 60 + Number(match[2]) : null;
 }
 
-function getOverlapHours(w_start, w_end, r_start, r_end) {
-    if (w_start === null || w_end === null || r_start === null || r_end === null) return 0;
-    if (w_end < w_start) w_end += 24;
-    if (r_end <= r_start) r_end += 24;
-
-    let total = 0;
-    const windows = [
-        { s: r_start - 24, e: r_end - 24 },
-        { s: r_start, e: r_end },
-        { s: r_start + 24, e: r_end + 24 }
-    ];
-
-    for (let win of windows) {
-        let o_start = Math.max(w_start, win.s);
-        let o_end = Math.min(w_end, win.e);
-        if (o_end > o_start) {
-            total += (o_end - o_start);
-        }
-    }
-    return total;
+function getOverlapMinutes(start, end, rule) {
+    if (rule.start === null || rule.end === null) return 0;
+    const overlap = (from, to) => Math.max(0, Math.min(end, to) - Math.max(start, from));
+    if (rule.start < rule.end) return overlap(rule.start, rule.end);
+    return overlap(0, rule.end) + overlap(rule.start, minutesPerDay);
 }
 
-// 🌟 変更：休憩時間(breakMins)を受け取ってマイナスする計算
-function calculateDailyPay(startInput, endInput, rules, breakMins = 0) {
-    let w_start = timeToDecimal(startInput);
-    let w_end = timeToDecimal(endInput);
-    if (w_start === null || w_end === null) return 0;
+function getDayRate(date) {
+    if (!date) return { supplement: 0, unverified: true };
+    const weekday = date.getUTCDay();
+    const holidays = japaneseHolidays[date.getUTCFullYear()];
+    const monthDay = `${date.getUTCMonth() + 1}/${date.getUTCDate()}`;
+    const weekend = weekday === 0 || weekday === 6;
+    return {
+        supplement: weekend || holidays?.split(' ').includes(monthDay) ? holidaySupplement : 0,
+        unverified: !weekend && !holidays
+    };
+}
 
-    let shiftTiers = [];
-    for (let r of rules) {
-        let hrs = getOverlapHours(w_start, w_end, r.start, r.end);
-        if (hrs > 0) shiftTiers.push({ wage: r.wage, hrs: hrs });
-    }
-    
-    // 実務の経理と同じく「一番時給が安い時間帯」から優先して休憩を引く
-    shiftTiers.sort((a, b) => a.wage - b.wage);
-
-    let breakHrs = breakMins / 60;
-    let pay = 0;
-
-    for (let t of shiftTiers) {
-        if (breakHrs > 0) {
-            if (t.hrs >= breakHrs) {
-                t.hrs -= breakHrs;
-                breakHrs = 0;
-            } else {
-                breakHrs -= t.hrs;
-                t.hrs = 0;
-            }
+function calculateDailyPay(start, end, rules, breakMinutes, date) {
+    const days = end < start
+        ? [
+            { start, end: minutesPerDay, date },
+            { start: 0, end, date: date && new Date(date.getTime() + minutesPerDay * 60000) }
+        ]
+        : [{ start, end, date }];
+    const shiftTiers = [];
+    for (const day of days) {
+        day.rate = getDayRate(day.date);
+        day.paidMinutes = day.end - day.start;
+        for (const rule of rules) {
+            const minutes = getOverlapMinutes(day.start, day.end, rule);
+            if (minutes) shiftTiers.push({ minutes, wage: rule.wage, day });
         }
-        pay += t.hrs * t.wage;
     }
-    return pay;
+
+    // 休憩の時刻は入力しないため、時給が低い時間帯から優先して差し引く。
+    shiftTiers.sort((a, b) => (a.wage + a.day.rate.supplement) - (b.wage + b.day.rate.supplement));
+    let dailyBreakRemaining = breakMinutes;
+    let payMinutes = 0;
+    for (const tier of shiftTiers) {
+        const deducted = Math.min(tier.minutes, breakMinutes);
+        breakMinutes -= deducted;
+        payMinutes += (tier.minutes - deducted) * tier.wage;
+
+        const dailyDeduction = Math.min(deducted, tier.day.paidMinutes);
+        tier.day.paidMinutes -= dailyDeduction;
+        dailyBreakRemaining -= dailyDeduction;
+    }
+
+    // 時給設定に重複や空白があっても、加算は日ごとの実働時間に1回だけ適用する。
+    let unverified = false;
+    days.sort((a, b) => a.rate.supplement - b.rate.supplement);
+    for (const day of days) {
+        const deducted = Math.min(day.paidMinutes, dailyBreakRemaining);
+        dailyBreakRemaining -= deducted;
+        const paidMinutes = day.paidMinutes - deducted;
+        payMinutes += paidMinutes * day.rate.supplement;
+        unverified ||= paidMinutes > 0 && day.rate.unverified;
+    }
+    return { payMinutes, unverified };
 }
 
 function setStatus(msg, type) {
@@ -90,23 +97,26 @@ function escapeHtml(s) {
     }[c]));
 }
 
-function isShiftDate(value) {
-    const match = value.trim().normalize('NFKC').match(/^(\d{1,2})[/月](\d{1,2})日?$/);
-    if (!match) return false;
-    const month = Number(match[1]);
-    const day = Number(match[2]);
-    const date = new Date(2000, month - 1, day);
-    return month >= 1 && month <= 12 && date.getMonth() === month - 1 && date.getDate() === day;
+function parseShiftDate(value, fallbackYear) {
+    const match = value.trim().normalize('NFKC')
+        .match(/^(?:(\d{4})[/年-])?(\d{1,2})[/月-](\d{1,2})日?$/);
+    if (!match) return null;
+    const year = match[1] ? Number(match[1]) : fallbackYear;
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+        ? date : null;
 }
 
 function getShiftDuration(start, end) {
     if (start === null || end === null) return null;
-    return Math.round(((end - start + 24) % 24) * 60);
+    return (end - start + minutesPerDay) % minutesPerDay;
 }
 
-function getShiftIssues(shift, start, end, duration) {
+function getShiftIssues(shift, start, end, duration, date) {
     const issues = {};
-    if (shift.fromImage && !isShiftDate(shift.date)) issues.date = '日付';
+    if ((shift.fromImage || shift.date.trim()) && !date) issues.date = '日付';
 
     if (start === null) issues.start = '出勤';
     if (end === null) issues.end = '退勤';
@@ -133,32 +143,35 @@ function updateTotals() {
 
     const rules = [
         {
-            start: timeToDecimal(document.getElementById('t1_start').value),
-            end: timeToDecimal(document.getElementById('t1_end').value),
+            start: timeToMinutes(document.getElementById('t1_start').value),
+            end: timeToMinutes(document.getElementById('t1_end').value),
             wage: Number(document.getElementById('w1').value) || 0
         },
         {
-            start: timeToDecimal(document.getElementById('t2_start').value),
-            end: timeToDecimal(document.getElementById('t2_end').value),
+            start: timeToMinutes(document.getElementById('t2_start').value),
+            end: timeToMinutes(document.getElementById('t2_end').value),
             wage: Number(document.getElementById('w2').value) || 0
         },
         {
-            start: timeToDecimal(document.getElementById('t3_start').value),
-            end: timeToDecimal(document.getElementById('t3_end').value),
+            start: timeToMinutes(document.getElementById('t3_start').value),
+            end: timeToMinutes(document.getElementById('t3_end').value),
             wage: Number(document.getElementById('w3').value) || 0
         }
     ];
 
-    let totalAmount = 0;
+    let totalPayMinutes = 0;
     let totalWorked = 0;
     let importedWorked = 0;
     let reviewCount = 0;
+    let missingDate = false;
+    let holidayYearUnavailable = false;
     currentShifts.forEach((shift, index) => {
         const row = shiftTableBody.rows[index];
-        const start = timeToDecimal(shift.start);
-        const end = timeToDecimal(shift.end);
+        const date = parseShiftDate(shift.date, shift.year);
+        const start = timeToMinutes(shift.start);
+        const end = timeToMinutes(shift.end);
         const duration = getShiftDuration(start, end);
-        const issues = getShiftIssues(shift, start, end, duration);
+        const issues = getShiftIssues(shift, start, end, duration, date);
         const needsReview = Object.keys(issues).length > 0;
         const review = row.querySelector('[data-review]');
 
@@ -174,14 +187,16 @@ function updateTotals() {
             return;
         }
 
-        const dailyPay = calculateDailyPay(shift.start, shift.end, rules, shift.break);
-        totalAmount += dailyPay;
+        const { payMinutes, unverified } = calculateDailyPay(start, end, rules, shift.break, date);
+        totalPayMinutes += payMinutes;
+        missingDate ||= unverified && !date;
+        holidayYearUnavailable ||= unverified && Boolean(date);
         totalWorked += duration - shift.break;
         if (shift.fromImage) importedWorked += duration - shift.break;
-        payCell.textContent = `${Math.floor(dailyPay).toLocaleString()}円`;
+        payCell.textContent = `${Math.floor(payMinutes / 60).toLocaleString()}円`;
     });
 
-    totalPaySpan.textContent = Math.floor(totalAmount).toLocaleString();
+    totalPaySpan.textContent = Math.floor(totalPayMinutes / 60).toLocaleString();
     const includedCount = currentShifts.length - reviewCount;
     const personLabel = personName ? `（${personName}さん）` : '';
     const countText = `${includedCount} シフト分の合計${personLabel}`;
@@ -195,7 +210,17 @@ function updateTotals() {
     timeCheck.textContent = mismatch
         ? `画像から取り込んだ勤務は${formatWorkTime(importedWorked)}、表の勤務時間は${formatWorkTime(imageWorkMinutes)}です。元画像と照らし合わせてください。`
         : '';
-    document.getElementById('payLabel').textContent = mismatch || reviewCount ? '暫定支給額' : '合計支給額';
+    const holidayRateCheck = document.getElementById('holidayRateCheck');
+    const holidayNotes = [];
+    if (missingDate) holidayNotes.push('土日祝の加算を判定するには、一覧で日付を入力してください。');
+    if (holidayYearUnavailable) {
+        const years = Object.keys(japaneseHolidays);
+        holidayNotes.push(`祝日データは${years[0]}年から${years.at(-1)}年までです。`);
+    }
+    holidayRateCheck.textContent = holidayNotes.join(' ');
+    holidayRateCheck.hidden = !holidayNotes.length;
+    document.getElementById('payLabel').textContent = mismatch || reviewCount || holidayNotes.length
+        ? '暫定支給額' : '合計支給額';
 }
 
 function renderTable() {
@@ -206,7 +231,7 @@ function renderTable() {
             <td class="shift-date" role="cell">
                 <span class="shift-mobile-label" aria-hidden="true">日付</span>
                 <input type="text" class="shift-date-input" data-field="date" value="${escapeHtml(shift.date)}"
-                    placeholder="6/5" aria-label="${rowNumber}行目の日付">
+                    placeholder="例 6/5" aria-label="${rowNumber}行目の日付">
             </td>
             <td class="shift-time" role="cell">
                 <span class="shift-mobile-label" aria-hidden="true">出勤 〜 退勤</span>
@@ -258,7 +283,14 @@ function addManualShift() {
         return;
     }
 
-    currentShifts.push({ date: dateInput, start: startInput, end: endInput, break: breakInput });
+    const date = parseShiftDate(dateInput, currentYear);
+    currentShifts.push({
+        date: date ? date.toISOString().slice(0, 10) : dateInput,
+        year: date?.getUTCFullYear() ?? currentYear,
+        start: startInput,
+        end: endInput,
+        break: breakInput
+    });
     renderTable();
 
     document.getElementById('manualDate').value = '';
@@ -294,7 +326,7 @@ function normalizeImageTime(value) {
     return `${String(Number(match[1]) % 24).padStart(2, '0')}:${match[2]}`;
 }
 
-function parseImageShifts(choice, selectedRow) {
+function parseImageShifts(choice, selectedRow, year) {
     if (choice?.finish_reason === 'length') {
         throw new Error('解析結果が途中で切れました。シフト表の対象範囲を絞って再試行してください。');
     }
@@ -310,24 +342,26 @@ function parseImageShifts(choice, selectedRow) {
         const [dateOrDay, start, end, breakMinutes] = Array.isArray(shift)
             ? shift
             : [selectedRow ? shift.day : shift.date, shift.start, shift.end, shift.break];
-        let date = typeof dateOrDay === 'string' ? dateOrDay.trim() : '';
+        let dateText = typeof dateOrDay === 'string' ? dateOrDay.trim() : '';
         if (selectedRow) {
             const day = dateOrDay;
             if (!Number.isInteger(day) || day < 1 || day > selectedRow.days || seenDays.has(day)) {
                 throw new Error('解析結果の日付に重複や誤りがありました。選択範囲を確認して再試行してください。');
             }
             seenDays.add(day);
-            date = `${selectedRow.month}/${day}`;
+            dateText = `${selectedRow.month}/${day}`;
         }
+        const date = parseShiftDate(dateText, year);
         return {
-            date,
+            date: date ? date.toISOString().slice(0, 10) : dateText,
+            year,
             start: normalizeImageTime(start),
             end: normalizeImageTime(end),
             break: Number.isInteger(breakMinutes) && breakMinutes >= 0 ? breakMinutes : null,
             fromImage: true
         };
     });
-    if (selectedRow) shifts.sort((a, b) => Number(a.date.split('/')[1]) - Number(b.date.split('/')[1]));
+    if (selectedRow) shifts.sort((a, b) => a.date.localeCompare(b.date));
     return { shifts, printedMinutes: selectedRow ? null : parseWorkTime(result.workTime) };
 }
 
@@ -365,7 +399,8 @@ async function processImageWithAPI() {
         runBtn.textContent = '画像を解析中…';
         setStatus('画像をリサイズしてAIに送信しています...', 'info');
 
-        const selectedRow = getSelectedRow();
+        const imageMonth = getImageMonth();
+        const selectedRow = getSelectedRow(imageMonth);
         const imageUrl = selectedRow ? selectedRow.imageUrl : await resizeShiftImage(file);
 
         const instructions = selectedRow ? `画像には、対象者1人の勤務セルだけが日付付きで並んでいます。各枠の上の月/日と、その直下の同じ枠内だけを読み取ってください。他の枠の時刻や休憩は流用しないでください。ラベルだけがある枠は空欄です。
@@ -419,7 +454,7 @@ async function processImageWithAPI() {
         }
 
         const data = await response.json();
-        const { shifts: newShifts, printedMinutes } = parseImageShifts(data.choices?.[0], selectedRow);
+        const { shifts: newShifts, printedMinutes } = parseImageShifts(data.choices?.[0], selectedRow, imageMonth.year);
 
         if (newShifts.length === 0) {
             const help = selectedRow ? '青い枠が対象者の勤務欄に合っているか確認してください。' : '名前の表記と画像の鮮明さを確認してください。';
@@ -452,3 +487,81 @@ async function processImageWithAPI() {
 }
 
 document.getElementById('runBtn').addEventListener('click', processImageWithAPI);
+
+// 内閣府「国民の祝日」CSV。各年の月/日を祝日と休日（振替休日など）から収録。
+// https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv
+const japaneseHolidays = {
+    1955: '1/1 1/15 3/21 4/29 5/3 5/5 9/24 11/3 11/23',
+    1956: '1/1 1/15 3/21 4/29 5/3 5/5 9/23 11/3 11/23',
+    1957: '1/1 1/15 3/21 4/29 5/3 5/5 9/23 11/3 11/23',
+    1958: '1/1 1/15 3/21 4/29 5/3 5/5 9/23 11/3 11/23',
+    1959: '1/1 1/15 3/21 4/10 4/29 5/3 5/5 9/24 11/3 11/23',
+    1960: '1/1 1/15 3/20 4/29 5/3 5/5 9/23 11/3 11/23',
+    1961: '1/1 1/15 3/21 4/29 5/3 5/5 9/23 11/3 11/23',
+    1962: '1/1 1/15 3/21 4/29 5/3 5/5 9/23 11/3 11/23',
+    1963: '1/1 1/15 3/21 4/29 5/3 5/5 9/24 11/3 11/23',
+    1964: '1/1 1/15 3/20 4/29 5/3 5/5 9/23 11/3 11/23',
+    1965: '1/1 1/15 3/21 4/29 5/3 5/5 9/23 11/3 11/23',
+    1966: '1/1 1/15 3/21 4/29 5/3 5/5 9/15 9/23 10/10 11/3 11/23',
+    1967: '1/1 1/15 2/11 3/21 4/29 5/3 5/5 9/15 9/24 10/10 11/3 11/23',
+    1968: '1/1 1/15 2/11 3/20 4/29 5/3 5/5 9/15 9/23 10/10 11/3 11/23',
+    1969: '1/1 1/15 2/11 3/21 4/29 5/3 5/5 9/15 9/23 10/10 11/3 11/23',
+    1970: '1/1 1/15 2/11 3/21 4/29 5/3 5/5 9/15 9/23 10/10 11/3 11/23',
+    1971: '1/1 1/15 2/11 3/21 4/29 5/3 5/5 9/15 9/24 10/10 11/3 11/23',
+    1972: '1/1 1/15 2/11 3/20 4/29 5/3 5/5 9/15 9/23 10/10 11/3 11/23',
+    1973: '1/1 1/15 2/11 3/21 4/29 4/30 5/3 5/5 9/15 9/23 9/24 10/10 11/3 11/23',
+    1974: '1/1 1/15 2/11 3/21 4/29 5/3 5/5 5/6 9/15 9/16 9/23 10/10 11/3 11/4 11/23',
+    1975: '1/1 1/15 2/11 3/21 4/29 5/3 5/5 9/15 9/24 10/10 11/3 11/23 11/24',
+    1976: '1/1 1/15 2/11 3/20 4/29 5/3 5/5 9/15 9/23 10/10 10/11 11/3 11/23',
+    1977: '1/1 1/15 2/11 3/21 4/29 5/3 5/5 9/15 9/23 10/10 11/3 11/23',
+    1978: '1/1 1/2 1/15 1/16 2/11 3/21 4/29 5/3 5/5 9/15 9/23 10/10 11/3 11/23',
+    1979: '1/1 1/15 2/11 2/12 3/21 4/29 4/30 5/3 5/5 9/15 9/24 10/10 11/3 11/23',
+    1980: '1/1 1/15 2/11 3/20 4/29 5/3 5/5 9/15 9/23 10/10 11/3 11/23 11/24',
+    1981: '1/1 1/15 2/11 3/21 4/29 5/3 5/4 5/5 9/15 9/23 10/10 11/3 11/23',
+    1982: '1/1 1/15 2/11 3/21 3/22 4/29 5/3 5/5 9/15 9/23 10/10 10/11 11/3 11/23',
+    1983: '1/1 1/15 2/11 3/21 4/29 5/3 5/5 9/15 9/23 10/10 11/3 11/23',
+    1984: '1/1 1/2 1/15 1/16 2/11 3/20 4/29 4/30 5/3 5/5 9/15 9/23 9/24 10/10 11/3 11/23',
+    1985: '1/1 1/15 2/11 3/21 4/29 5/3 5/5 5/6 9/15 9/16 9/23 10/10 11/3 11/4 11/23',
+    1986: '1/1 1/15 2/11 3/21 4/29 5/3 5/5 9/15 9/23 10/10 11/3 11/23 11/24',
+    1987: '1/1 1/15 2/11 3/21 4/29 5/3 5/4 5/5 9/15 9/23 10/10 11/3 11/23',
+    1988: '1/1 1/15 2/11 3/20 3/21 4/29 5/3 5/4 5/5 9/15 9/23 10/10 11/3 11/23',
+    1989: '1/1 1/2 1/15 1/16 2/11 2/24 3/21 4/29 5/3 5/4 5/5 9/15 9/23 10/10 11/3 11/23 12/23',
+    1990: '1/1 1/15 2/11 2/12 3/21 4/29 4/30 5/3 5/4 5/5 9/15 9/23 9/24 10/10 11/3 11/12 11/23 12/23 12/24',
+    1991: '1/1 1/15 2/11 3/21 4/29 5/3 5/4 5/5 5/6 9/15 9/16 9/23 10/10 11/3 11/4 11/23 12/23',
+    1992: '1/1 1/15 2/11 3/20 4/29 5/3 5/4 5/5 9/15 9/23 10/10 11/3 11/23 12/23',
+    1993: '1/1 1/15 2/11 3/20 4/29 5/3 5/4 5/5 6/9 9/15 9/23 10/10 10/11 11/3 11/23 12/23',
+    1994: '1/1 1/15 2/11 3/21 4/29 5/3 5/4 5/5 9/15 9/23 10/10 11/3 11/23 12/23',
+    1995: '1/1 1/2 1/15 1/16 2/11 3/21 4/29 5/3 5/4 5/5 9/15 9/23 10/10 11/3 11/23 12/23',
+    1996: '1/1 1/15 2/11 2/12 3/20 4/29 5/3 5/4 5/5 5/6 7/20 9/15 9/16 9/23 10/10 11/3 11/4 11/23 12/23',
+    1997: '1/1 1/15 2/11 3/20 4/29 5/3 5/5 7/20 7/21 9/15 9/23 10/10 11/3 11/23 11/24 12/23',
+    1998: '1/1 1/15 2/11 3/21 4/29 5/3 5/4 5/5 7/20 9/15 9/23 10/10 11/3 11/23 12/23',
+    1999: '1/1 1/15 2/11 3/21 3/22 4/29 5/3 5/4 5/5 7/20 9/15 9/23 10/10 10/11 11/3 11/23 12/23',
+    2000: '1/1 1/10 2/11 3/20 4/29 5/3 5/4 5/5 7/20 9/15 9/23 10/9 11/3 11/23 12/23',
+    2001: '1/1 1/8 2/11 2/12 3/20 4/29 4/30 5/3 5/4 5/5 7/20 9/15 9/23 9/24 10/8 11/3 11/23 12/23 12/24',
+    2002: '1/1 1/14 2/11 3/21 4/29 5/3 5/4 5/5 5/6 7/20 9/15 9/16 9/23 10/14 11/3 11/4 11/23 12/23',
+    2003: '1/1 1/13 2/11 3/21 4/29 5/3 5/5 7/21 9/15 9/23 10/13 11/3 11/23 11/24 12/23',
+    2004: '1/1 1/12 2/11 3/20 4/29 5/3 5/4 5/5 7/19 9/20 9/23 10/11 11/3 11/23 12/23',
+    2005: '1/1 1/10 2/11 3/20 3/21 4/29 5/3 5/4 5/5 7/18 9/19 9/23 10/10 11/3 11/23 12/23',
+    2006: '1/1 1/2 1/9 2/11 3/21 4/29 5/3 5/4 5/5 7/17 9/18 9/23 10/9 11/3 11/23 12/23',
+    2007: '1/1 1/8 2/11 2/12 3/21 4/29 4/30 5/3 5/4 5/5 7/16 9/17 9/23 9/24 10/8 11/3 11/23 12/23 12/24',
+    2008: '1/1 1/14 2/11 3/20 4/29 5/3 5/4 5/5 5/6 7/21 9/15 9/23 10/13 11/3 11/23 11/24 12/23',
+    2009: '1/1 1/12 2/11 3/20 4/29 5/3 5/4 5/5 5/6 7/20 9/21 9/22 9/23 10/12 11/3 11/23 12/23',
+    2010: '1/1 1/11 2/11 3/21 3/22 4/29 5/3 5/4 5/5 7/19 9/20 9/23 10/11 11/3 11/23 12/23',
+    2011: '1/1 1/10 2/11 3/21 4/29 5/3 5/4 5/5 7/18 9/19 9/23 10/10 11/3 11/23 12/23',
+    2012: '1/1 1/2 1/9 2/11 3/20 4/29 4/30 5/3 5/4 5/5 7/16 9/17 9/22 10/8 11/3 11/23 12/23 12/24',
+    2013: '1/1 1/14 2/11 3/20 4/29 5/3 5/4 5/5 5/6 7/15 9/16 9/23 10/14 11/3 11/4 11/23 12/23',
+    2014: '1/1 1/13 2/11 3/21 4/29 5/3 5/4 5/5 5/6 7/21 9/15 9/23 10/13 11/3 11/23 11/24 12/23',
+    2015: '1/1 1/12 2/11 3/21 4/29 5/3 5/4 5/5 5/6 7/20 9/21 9/22 9/23 10/12 11/3 11/23 12/23',
+    2016: '1/1 1/11 2/11 3/20 3/21 4/29 5/3 5/4 5/5 7/18 8/11 9/19 9/22 10/10 11/3 11/23 12/23',
+    2017: '1/1 1/2 1/9 2/11 3/20 4/29 5/3 5/4 5/5 7/17 8/11 9/18 9/23 10/9 11/3 11/23 12/23',
+    2018: '1/1 1/8 2/11 2/12 3/21 4/29 4/30 5/3 5/4 5/5 7/16 8/11 9/17 9/23 9/24 10/8 11/3 11/23 12/23 12/24',
+    2019: '1/1 1/14 2/11 3/21 4/29 4/30 5/1 5/2 5/3 5/4 5/5 5/6 7/15 8/11 8/12 9/16 9/23 10/14 10/22 11/3 11/4 11/23',
+    2020: '1/1 1/13 2/11 2/23 2/24 3/20 4/29 5/3 5/4 5/5 5/6 7/23 7/24 8/10 9/21 9/22 11/3 11/23',
+    2021: '1/1 1/11 2/11 2/23 3/20 4/29 5/3 5/4 5/5 7/22 7/23 8/8 8/9 9/20 9/23 11/3 11/23',
+    2022: '1/1 1/10 2/11 2/23 3/21 4/29 5/3 5/4 5/5 7/18 8/11 9/19 9/23 10/10 11/3 11/23',
+    2023: '1/1 1/2 1/9 2/11 2/23 3/21 4/29 5/3 5/4 5/5 7/17 8/11 9/18 9/23 10/9 11/3 11/23',
+    2024: '1/1 1/8 2/11 2/12 2/23 3/20 4/29 5/3 5/4 5/5 5/6 7/15 8/11 8/12 9/16 9/22 9/23 10/14 11/3 11/4 11/23',
+    2025: '1/1 1/13 2/11 2/23 2/24 3/20 4/29 5/3 5/4 5/5 5/6 7/21 8/11 9/15 9/23 10/13 11/3 11/23 11/24',
+    2026: '1/1 1/12 2/11 2/23 3/20 4/29 5/3 5/4 5/5 5/6 7/20 8/11 9/21 9/22 9/23 10/12 11/3 11/23',
+    2027: '1/1 1/11 2/11 2/23 3/21 3/22 4/29 5/3 5/4 5/5 7/19 8/11 9/20 9/23 10/11 11/3 11/23',
+};
